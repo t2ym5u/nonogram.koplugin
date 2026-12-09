@@ -49,14 +49,20 @@ function NonogramBoardWidget:init()
         end
     end
     cell = math.max(8, math.floor(cell))
+    -- The zoomed copy (common/board_zoom.lua) gets its cell size, and keeps
+    -- the clue strips as thin as on screen: clue_slot is the depth of one
+    -- clue across its strip (the cell size by default).
+    if self.cell_size then cell = self.cell_size end
+    local slot = self.clue_slot or cell
+    self.clue_slot = slot
     self.size      = cell * n
     self.cell_w    = cell
     self.cell_h    = cell
     self.cell_w_px = cell
     self.cell_h_px = cell
 
-    self.clue_w = max_row_clue_len * cell
-    self.clue_h = max_col_clue_len * cell
+    self.clue_w = max_row_clue_len * slot
+    self.clue_h = max_col_clue_len * slot
 
     local total_w = self.clue_w + self.size
     local total_h = self.clue_h + self.size
@@ -70,11 +76,11 @@ function NonogramBoardWidget:init()
     -- unbounded width (sizeUtf8Text truncates at its width argument, which
     -- would make the width test always pass); ink height is y_top + y_bottom.
     local sample = tostring(n):gsub("%d", "8")
-    local lo, hi, best = 6, math.max(6, cell), 6
+    local lo, hi, best = 6, math.max(6, slot), 6
     while lo <= hi do
         local mid  = math.floor((lo + hi) / 2)
         local m    = RenderText:sizeUtf8Text(0, math.huge, Font:getFace("cfont", mid), sample, true, false)
-        if m.x <= cell * 0.8 and (m.y_top + m.y_bottom) <= cell * 0.6 then
+        if m.x <= slot * 0.8 and (m.y_top + m.y_bottom) <= slot * 0.6 then
             best, lo = mid, mid + 1
         else
             hi = mid - 1
@@ -139,6 +145,7 @@ function NonogramBoardWidget:paintTo(bb, x, y)
     local n      = self.board.n
     local cw     = self.cell_w
     local ch     = self.cell_h
+    local sl     = self.clue_slot or cw
     local ox     = x + self.grid_ox
     local oy     = y + self.grid_oy
     local gsize  = self.size
@@ -159,10 +166,10 @@ function NonogramBoardWidget:paintTo(bb, x, y)
         local col_x = ox + math.floor((c - 1) * cw)
         for i = 1, num do
             local slot_from_bottom = num - i
-            local slot_y = y + self.clue_h - math.floor((slot_from_bottom + 1) * ch)
+            local slot_y = y + self.clue_h - math.floor((slot_from_bottom + 1) * sl)
             if slot_y < y then slot_y = y end
             local cell_cx = col_x + math.floor(cw / 2)
-            local cell_cy = slot_y + math.floor(ch / 2)
+            local cell_cy = slot_y + math.floor(sl / 2)
             local txt = tostring(clue[i])
             local m = RenderText:sizeUtf8Text(0, math.huge, face, txt, true, false)
             local tx = cell_cx - math.floor(m.x / 2)
@@ -177,9 +184,9 @@ function NonogramBoardWidget:paintTo(bb, x, y)
         local row_y = oy + math.floor((r - 1) * ch)
         for i = 1, num do
             local slot_from_right = num - i
-            local slot_x = x + self.clue_w - math.floor((slot_from_right + 1) * cw)
+            local slot_x = x + self.clue_w - math.floor((slot_from_right + 1) * sl)
             if slot_x < x then slot_x = x end
-            local cell_cx = slot_x + math.floor(cw / 2)
+            local cell_cx = slot_x + math.floor(sl / 2)
             local cell_cy = row_y + math.floor(ch / 2)
             local txt = tostring(clue[i])
             local m = RenderText:sizeUtf8Text(0, math.huge, face, txt, true, false)
@@ -218,8 +225,8 @@ function NonogramBoardWidget:paintTo(bb, x, y)
         end
     end
 
-    local thin_line = 1
-    local thick_line = math.max(2, math.floor(math.min(cw, ch) / 10))
+    local thin_line = self:lineWidth(1)
+    local thick_line = self:lineWidth(math.max(2, math.floor(math.min(cw, ch) / 10)))
 
     for i = 0, n do
         local lw = (i == 0 or i == n) and thick_line or thin_line

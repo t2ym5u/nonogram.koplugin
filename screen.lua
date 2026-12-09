@@ -19,6 +19,7 @@ local _               = require("i18n")
 local T               = require("ffi/util").template
 
 local ScreenBase             = require("screen_base")
+local BoardZoom              = require("board_zoom")
 local MenuHelper             = require("menu_helper")
 local GenProgress            = require("gen_progress")
 local board_module           = lrequire("board")
@@ -117,14 +118,34 @@ function NonogramScreen:buildLayout()
     local frame_pad   = Size.padding.large
     local frame_extra = 2 * frame_pad
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = NonogramBoardWidget:new{
-        board        = self.board,
-        max_width    = budget_w - frame_extra,
-        max_height   = budget_h - frame_extra,
-        onCellAction = function(r, c, is_hold)
-            self:onCellAction(r, c, is_hold)
+    -- The zoomed copy (scale > 1) has larger cells and clue strips as thin
+    -- as the board on screen, which stay in view (frozen) while the grid
+    -- moves under them.
+    local cell1
+    local function makeWidget(scale)
+        return NonogramBoardWidget:new{
+            board        = self.board,
+            max_width    = budget_w - frame_extra,
+            max_height   = budget_h - frame_extra,
+            cell_size    = cell1 and math.floor(cell1 * scale) or nil,
+            clue_slot    = cell1,
+            onCellAction = function(r, c, is_hold)
+                self:onCellAction(r, c, is_hold)
+            end,
+        }
+    end
+    self.board_widget = makeWidget(1)
+    cell1 = self.board_widget.cell_w
+    -- The clue strips leave the grid cells under 7 mm.
+    BoardZoom.attach(self, self.board_widget, {
+        cell   = self.board_widget.cell_w,
+        build  = makeWidget,
+        frozen = function(big) return big.clue_w, big.clue_h end,
+        locate = function(big, r, c)
+            return big.grid_ox + (c - 1) * big.cell_w, big.grid_oy + (r - 1) * big.cell_h,
+                big.cell_w, big.cell_h
         end,
-    }
+    })
     local board_frame = FrameContainer:new{
         padding    = frame_pad,
         margin     = 0,
@@ -212,6 +233,8 @@ function NonogramScreen:onCheck()
 end
 
 function NonogramScreen:onReveal()
+    -- Records: a puzzle finished by the reveal is not the player's.
+    self:markAssisted()
     local n = self.board.n
     for r = 1, n do
         for c = 1, n do
@@ -323,6 +346,13 @@ function NonogramScreen:updateStatus(msg)
     ScreenBase.updateStatus(self, status)
     -- Every move, hint, undo and reveal ends here, so the bar follows the board.
     self:refreshActionBar()
+end
+
+-- Records (game-common's puzzle_stats.lua): nil until the player solves the
+-- puzzle; Show solution fills the grid, so onReveal marks the puzzle assisted first.
+function NonogramScreen:solveRecord()
+    if not self.board:isSolved() then return nil end
+    return { size = T("%1×%1", self.board.n), level = self.plugin:getSetting("difficulty", "medium") }
 end
 
 -- Show solution fills in the exact solution, so it ends the round too.
